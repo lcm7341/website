@@ -510,6 +510,13 @@ body.dash-body {
   font-size: 0.7rem;
 }
 
+.kpi-people {
+  margin-top: 0.2rem;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 .delta {
   font-size: 0.72rem;
   font-weight: 700;

@@ -179,12 +179,14 @@ function clickKind(h) {
 }
 
 const TYPES = new Set(["view", "click", "leave", "perf", "error"]);
+const IGNORE_ERROR = /Object Not Found Matching Id:\d+, MethodName:/;
 
 function collect(body, req) {
   const ua = str(req.headers["user-agent"], 400);
   if (!ua || BOT.test(ua)) return;
   const ip = req.headers["x-real-ip"] || req.socket.remoteAddress || "";
   const visitor = hash(ip, ua);
+  const net = hash("net", ip);
   if (limited(visitor)) return;
 
   let d;
@@ -204,6 +206,7 @@ function collect(body, req) {
     ts: now,
     t: d.t,
     v: visitor,
+    n: net,
     s: visitFor(visitor, now),
     p,
     os,
@@ -242,6 +245,7 @@ function collect(body, req) {
     if (fcp) e.fcp = fcp;
   } else if (d.t === "error") {
     e.m = str(d.m, 300) || "(unknown error)";
+    if (IGNORE_ERROR.test(e.m)) return;
     const src = str(d.src, 200);
     if (src) e.src = src;
   }
@@ -287,9 +291,10 @@ function buildSessions(list) {
     if (!s) {
       sessions.set(
         e.s,
-        (s = { id: e.s, v: e.v, start: e.ts, end: e.ts, dv: e.dv, os: e.os, br: e.br, views: [], clicks: [], errors: [], events: [] }),
+        (s = { id: e.s, v: e.v, n: e.n || "", start: e.ts, end: e.ts, dv: e.dv, os: e.os, br: e.br, views: [], clicks: [], errors: [], events: [] }),
       );
     }
+    if (e.n && !s.n) s.n = e.n;
     s.end = Math.max(s.end, e.ts);
     if (e.t === "view") {
       const view = { ts: e.ts, p: e.p, id: e.id, d: null, sd: null, lt: null };
@@ -306,6 +311,7 @@ function buildSessions(list) {
       s.clicks.push(e);
       s.events.push({ ts: e.ts, t: "click", p: e.p, l: e.l, h: e.h, k: e.k });
     } else if (e.t === "error") {
+      if (IGNORE_ERROR.test(e.m || "")) continue;
       s.errors.push(e);
       s.events.push({ ts: e.ts, t: "error", p: e.p, m: e.m });
     }
@@ -332,6 +338,88 @@ function buildSessions(list) {
   return sessions;
 }
 
+function estimatePeople(sessions) {
+  const byVisitor = new Map();
+  for (const s of sessions) {
+    let info = byVisitor.get(s.v);
+    if (!info) byVisitor.set(s.v, (info = { tz: "", lg: "" }));
+    if (s.tz && !info.tz) info.tz = s.tz;
+    if (s.lg && !info.lg) info.lg = s.lg;
+  }
+
+  const parent = new Map();
+  const find = (k) => {
+    let r = k;
+    while (parent.get(r) !== r) r = parent.get(r);
+    while (parent.get(k) !== r) {
+      const next = parent.get(k);
+      parent.set(k, r);
+      k = next;
+    }
+    return r;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+
+  const sigOf = (s) => {
+    const info = byVisitor.get(s.v);
+    return `${s.tz || info?.tz || ""}\u0000${s.lg || info?.lg || ""}\u0000${s.os}\u0000${s.br}\u0000${s.dv}`;
+  };
+
+  const netDay = new Map();
+  for (const s of sessions) {
+    const sig = sigOf(s);
+    if (!parent.has(sig)) parent.set(sig, sig);
+    if (!s.n) continue;
+    const tz = s.tz || byVisitor.get(s.v)?.tz || "";
+    const key = `${Math.floor(s.start / DAY)}|${s.n}`;
+    const prev = netDay.get(key);
+    if (!prev) netDay.set(key, { sig, tz });
+    else if (!tz || !prev.tz || tz === prev.tz) union(prev.sig, sig);
+  }
+
+  const groups = new Map();
+  for (const s of sessions) {
+    const root = find(sigOf(s));
+    let g = groups.get(root);
+    if (!g) groups.set(root, (g = { tz: "", lg: "", devices: new Set(), byDay: new Map(), sessions: 0, views: 0, last: 0 }));
+    const info = byVisitor.get(s.v);
+    if (!g.tz) g.tz = s.tz || info?.tz || "";
+    if (!g.lg) g.lg = s.lg || info?.lg || "";
+    g.devices.add(`${s.br} / ${s.os} (${s.dv})`);
+    g.sessions++;
+    g.views += s.views.length;
+    g.last = Math.max(g.last, s.end);
+    const day = Math.floor(s.start / DAY);
+    let units = g.byDay.get(day);
+    if (!units) g.byDay.set(day, (units = new Set()));
+    units.add(s.n || s.v);
+  }
+
+  let total = 0;
+  const rows = [];
+  for (const g of groups.values()) {
+    let count = 0;
+    for (const units of g.byDay.values()) count = Math.max(count, units.size);
+    total += count;
+    rows.push({
+      count,
+      tz: g.tz,
+      lg: g.lg,
+      devices: [...g.devices],
+      sessions: g.sessions,
+      views: g.views,
+      days: g.byDay.size,
+      last: g.last,
+    });
+  }
+  rows.sort((a, b) => b.sessions - a.sessions || b.last - a.last);
+  return { total, rows };
+}
+
 function summarize(list) {
   const sessions = buildSessions(list);
   const visitors = new Set();
@@ -344,10 +432,13 @@ function summarize(list) {
   }
   const ss = [...sessions.values()].filter((s) => s.views.length);
   const bounces = ss.filter((s) => s.bounce).length;
+  const people = estimatePeople(ss);
   return {
     sessionsMap: sessions,
+    people: people.rows,
     totals: {
       visitors: visitors.size,
+      people: people.total,
       views,
       sessions: ss.length,
       clicks,
@@ -624,6 +715,7 @@ function stats(days, tzOffsetMin) {
     perf: { median: median(loads), p75: quantile(loads, 0.75), fcp: median(fcps), n: loads.length, byDevice: loadByDevice },
     errors: errorRows,
     errorCount: errorRows.reduce((a, r) => a + r.count, 0),
+    people: cur.people.slice(0, 30),
     live: liveRows,
     recent,
   };

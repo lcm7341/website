@@ -202,6 +202,11 @@ function Dashboard({ data, now }) {
     <main className="dash-main">
       <section className="kpis">
         <Kpi hero label="Visitors" value={fmt(t.visitors)} cur={t.visitors} prev={p?.visitors} spark={pick("visitors")} prevName={prevName}>
+          {t.people != null && (
+            <span className="kpi-people" title="Estimated from device, timezone, language, and same-day network">
+              ~{fmt(t.people)} {t.people === 1 ? "person" : "people"}
+            </span>
+          )}
           <span className="kpi-sub">{days === 1 ? "unique today" : "unique per day, added up"}</span>
         </Kpi>
         <Kpi label="Page views" value={compact(t.views)} cur={t.views} prev={p?.views} spark={pick("views")} prevName={prevName} />
@@ -252,6 +257,10 @@ function Dashboard({ data, now }) {
         </Card>
         <Card className="span-6" icon="errors" title="Errors" sub="JavaScript errors visitors ran into" badge={data.errorCount || null} badgeBad>
           <Errors rows={data.errors} now={now} />
+        </Card>
+
+        <Card className="span-12" icon="people" title="Estimated people" sub="Best guess of distinct people from device, timezone, language, and same-day network" badge={t.people != null ? `~${fmt(t.people)}` : null}>
+          <People rows={data.people || []} now={now} />
         </Card>
 
         <Card className="span-12" icon="log" title="Visit log" sub="Every visit, newest first. Click one to replay it">
@@ -698,6 +707,35 @@ function Errors({ rows, now }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function People({ rows, now }) {
+  if (!rows.length) return <Empty>No visitors in this range</Empty>;
+  return (
+    <BarTable
+      rows={rows}
+      barOf={(r) => r.sessions}
+      name={(r) => {
+        const z = zoneName(r.tz);
+        return (
+          <>
+            <b>{z.city}</b>
+            {z.region && <span className="dim"> {z.region}</span>}
+            <span className="dim"> · </span>
+            {r.devices.join(" + ")}
+            {r.lg && <span className="dim"> · {r.lg}</span>}
+          </>
+        );
+      }}
+      cols={[
+        ["Est.", (r) => `~${fmt(r.count)}`],
+        ["Visits", (r) => fmt(r.sessions)],
+        ["Days", (r) => fmt(r.days)],
+        ["Last seen", (r) => ago(r.last, now)],
+      ]}
+      limit={10}
+    />
   );
 }
 

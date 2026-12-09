@@ -157,10 +157,13 @@ export function startTracking() {
     }
   };
 
+  const IGNORE_ERROR = /Object Not Found Matching Id:\d+, MethodName:/;
   let errorsSent = 0;
   const report = (m, src) => {
+    const msg = String(m).slice(0, 300);
+    if (IGNORE_ERROR.test(msg)) return;
     if (errorsSent++ >= 5) return;
-    send({ t: "error", m: String(m).slice(0, 300), src });
+    send({ t: "error", m: msg, src });
   };
   const onError = (e) => report(e.message || "error", e.filename ? `${e.filename.split("/").pop()}:${e.lineno}:${e.colno}` : "");
   const onRejection = (e) => report(`Unhandled promise: ${e.reason?.message ?? e.reason}`, "");

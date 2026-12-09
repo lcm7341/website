@@ -95,10 +95,11 @@ function Home() {
             Dash.
           </p>
           <p>
-            At 15 I made <Link to="/stuff/echo-2-1">Echo</Link>, a replay bot for
-            it, before AI could write code for you. I&apos;ve maintained it for five
-            years, and its Discord has about 7,100 members. I got into
-            programming because my dad was a programmer and I wanted to be like him.
+            At 15 I made <Link to="/stuff/echo-2-1">Echo</Link>, a Geometry Dash
+            replay bot, back before AI could write code for you. I&apos;ve
+            maintained it for five years, and its Discord has about 7,100 members.
+            I got into programming because my dad was a programmer and I wanted to
+            be like him.
           </p>
         </section>
 
@@ -107,9 +108,9 @@ function Home() {
             now.txt
           </span>
           <p>
-            I&apos;m looking for internships, part-time or contract work. Any team,
-            any stack, starting whenever. Based in Springfield, MO, and happy to
-            relocate.
+            I&apos;m looking for internships, part-time work, or contract roles.
+            Any team, any stack, starting whenever. Based in Springfield, MO, and
+            happy to relocate.
           </p>
           <p>
             Outside of code: joking around with my friends and a lot of music.
